@@ -1,8 +1,123 @@
 # HANDOFF — adverse-information-assistant
 
-Last updated: 2026-11-03 by Claude
+Last updated: 2026-11-12 by Claude
 
 ## Current State
+November 9 (committed b6145ff, merged as PR 11 and deployed 2026-11-12,
+see below): DCSA's Adjudicatively Ready Product
+Reference Guide (dcsa.mil, read in the app's browser pane at the owner's
+request; no page text copied into the repo) is restated as
+`corpus/checklists/_ADJUDICATIVE_READINESS.yaml` — `maintainer_verified:
+false`, source URL and retrieval date recorded, paraphrase throughout. It
+carries: the readiness definition; the timeline rule (report now, never wait
+for documents, DECLARE which are pending; the industry supplement is the FSO's
+Supplemental Information CSR, never the user's action); the six-question
+incident picture mapped onto the coverage facets; ten statement factors
+(self-reported-and-why plus the nine whole-person factors) each mapped to
+checklist element ids; and per-guideline supporting-document lists where every
+entry has `obtain_by` (subject | security_office | either) so office-held
+records are named for the user to point to, never assigned to them to fetch.
+`validate_corpus.py` gained `check_adjudicative_readiness()` (every factor id
+and facet must resolve; every document needs custodian, purpose and a valid
+`obtain_by`). `_UNIVERSAL.yaml` gained `knowing-participation` and
+`voluntariness` (`adverse_conduct_only: true`, skipped on administrative-tone
+events). `_COVERAGE.yaml` definitions now carry incident date vs report date,
+jurisdiction, and the handling-and-resolution half of "how"; a new sources
+line cites the guide. `privacy-tiers.yaml` adds `victim_or_minor_identity` to
+the never-collected floor. Agents updated to read the file: documents advisor
+(two-catalog rule, `status` and `obtain_by` on every document, pending
+declared never omitted), gap analyst (statement-factor sweep after the facet
+sweep), narrative writer (two dates, handling, self-reported-and-why, factor
+check that never writes around a gap), interviewer (two dates, handling,
+victims/minors floor), conductor (step 5 source f, step 8 wording; anchors
+unchanged). `assemble_package.py` renders document `status` and `obtain_by`
+and a pending-documents declaration. Corpus VERSION bumped to 0.1.1-scaffold
+(index rebuilt; the node test's deploy-var pin updated to match). Full suite:
+499 pass. Process map re-rendered. The file's `saved_copy` block (added in the
+same working session by another writer, kept) points at a PDF of the page
+saved outside the repo with its SHA-256 and a content-text hash; a short note
+describing the page as read also sits in `output/reference/` (gitignored).
+Both exist for the maintainer's verification pass.
+Same day, second pass (owner asked whether the workflow can actually get the
+documents, including lost ones): `corpus/documents/retrieval.yaml` is a
+maintainer-authored retrieval directory, 44 entries, one per document type —
+custodian, request path, form or portal, identification needed, approximate
+lead time, cost, and a separate `lost_original` replacement path (Form I-90,
+N-565, DS-64/DS-11, SF-180, the HIPAA right of access, AnnualCreditReport,
+IRS Get Transcript, PACER, and so on), each with an official `source_url`
+and `verified: false`. `obtainable_by` is `subject`, `security_office` (no
+user task) or `third_party_only` (a relative's card: ask for a copy, never
+replace it). Every one of the 65 readiness documents now carries a
+`retrieval_ref`; `validate_corpus.py` requires the ref and resolves it
+(`check_retrieval_directory`, `retrieval_entry_ids`). `scripts/document_lookup.py`
+mirrors `court_lookup.py`: `--doc`, `--for-guideline`, `--list`,
+`--check-links` (no network). The documents advisor asks one question per
+document — in hand, or to be requested — and reads the replacement path when
+the answer is "lost". Full suite: 512 pass.
+A forked session (f01dd4a3) added `corpus/courts/state-records-sources.yaml`
+— 51 jurisdictions with dmv, tax, criminal_history and child_welfare
+custodians plus a national list — and took the Worker wiring; this session
+wired that directory in: `document_lookup.py --state XX` attaches the state
+agency and national front doors through `state_directory_key` and
+`national_ref` on retrieval entries (46 entries now, including
+state-criminal-history), `validate_corpus.py` has `check_state_records_sources()`
+and resolves both pointer kinds, `--check-links` lists its URLs too.
+The forked session then wired the hosted Worker: `hosted_release.py`
+MAINTAINER_FILES carries `_ADJUDICATIVE_READINESS.yaml`,
+`courts/state-records-sources.yaml` and `documents/retrieval.yaml`;
+`server.js` serves them through the existing `get_corpus_file` enum
+(`adjudicative-readiness`, `state-records-sources`, `document-retrieval`) and
+as `adverse://corpus/<file>` resources rather than a new tool, so the design's
+seventeen-tool count and every pinned test hold; `court_lookup` returns the
+same state's `records_sources` beside the court record; the documents-advisor
+prompt preamble names all three. NOT DONE: both restatements are unverified against the live pages
+(`document_lookup.py --check-links` lists the URLs to open).
+
+REDEPLOYED 2026-11-12 at the owner's instruction ("push it to the live
+page"): PR 11 merged to `main` (aa29b1b), then `hosted_release.py --deploy`
+from `main` — corpus validation and the full suite passed, 101 files built,
+12 assets uploaded, Worker version 985c6565-2a09-4244-9f27-df583f850110, and
+the builder's live `get_release` confirmed the new ids (library
+doha-new-20261103, corpus 0.1.1-scaffold, commit aa29b1b). The three new
+corpus files were not called one by one on the live endpoint (an ad-hoc
+network check was refused in the session); the node tests cover them against
+the same hash-checked release folder. The checkout is back on `main`: the
+daily release sync had deferred on 11-09, 11-10 and 11-11 because this
+checkout sat on `claude/dcsa-adjudicative-readiness`.
+
+COURT PORTAL LINKS FIXED 2026-11-12 at the owner's request: ten
+`statewide_portal` addresses in `corpus/courts/state-courts.yaml` no longer
+resolved (AZ, DC, IL, IA, KS, MN, NE, SD, UT, VT; found by the website's link
+check of the companion PDF, confirmed dead in the app's browser). Each now
+points at the most direct working address, opened in the browser that day.
+Illinois has no single public case search, so its portal is the statewide
+re:SearchIL repository and its `notes` say to check the county Circuit Clerk
+first. Owner direction: links as direct as possible, lowest level first. All
+51 entries stay `verified: false`; no flag moved. The same fixes are live in
+the companion PDF on fsotools.ai (fsotools-website PR 77). The redeploy of
+the Worker from `main` follows this merge, approved with the fix; the live
+`get_release` should then report this merge or a later commit. Not done: the
+other state links (courts and `state-records-sources.yaml`) are still agency
+front doors and have not been narrowed.
+
+DIRECT LINKS ADDED 2026-11-12 at the owner's request ("links as narrow as
+possible", "check the lowest level first"; stale links are an accepted risk).
+`state-records-sources.yaml`: `url` stays the agency front door and a new
+`direct_url` carries the narrowest page found for requesting your own record
+(driver record 50 of 51, criminal history 49, child welfare 37, tax 20 of the
+42 income-tax jurisdictions), each opened in the app's browser that day
+(`direct_links_checked`); a `note` marks county-held child welfare files (CA,
+NC). `state-courts.yaml`: a new `county_directory` (CA, IL, KY, ME, NV, TN,
+WY), a `statewide_portal` for DE, KY, ME, MI, MS and TX, and county-first
+`notes` for the states with no statewide search (GA, LA, MT, OH, WV).
+`court_lookup.py`, `document_lookup.py` and the Worker pass the new fields
+through; the validator requires https on `direct_url`. Research was done in
+the browser by this session and four sub-agents the owner asked for. Not
+found, left on the front door: driver WI (site refuses the browser); criminal
+history ID and PA (the front door is already the bureau page); child welfare
+AZ, CT, GA, IN, NJ, ND, OH, OK, SD, VA, WV, WI; tax for the states where only
+a PDF form or a portal login exists. Every state stays `verified: false`.
+
 DEPLOYED with the owner's approval: Worker `adverse-information-assistant` at
 `https://fsotools.ai/adverse/mcp`, from `main` 814e644 (PR 3, reviewed with ten
 findings all fixed in 893e51f, merged by the owner). Two sessions deployed the
@@ -93,6 +208,15 @@ Branch, commit, dirty files and last-fetched upstream comparison are generated,
 not copied into this document. See `HANDOFF-archive.md` for prior decisions.
 
 ## Next
+0. Done 2026-11-12 (PR 11, redeployed as version 985c6565): the November 9
+   readiness, retrieval, state-directory and Worker work is on `main` and
+   live. Still open: the maintainer verifies the restatements against the
+   live pages (`document_lookup.py --check-links`) before any
+   `maintainer_verified` flip. The saved DCSA guide and its annotated
+   companion (a PDF and a Word copy of each) live outside the repo, in the
+   owner's Documents folder since 2026-11-12 (both PDFs re-hashed after the
+   move and still matching); the PDF hashes are in
+   `_ADJUDICATIVE_READINESS.yaml` under `saved_copy`.
 1. Done 2026-11-03 (PR 6, redeployed as version 8f9a759b): MCP tool annotations.
    D2's default keeps the reporting tables unlinked until they are verified.
 2. Hand the release-sync agent (`mcp-release-sync`) the deploy contract: the
@@ -109,7 +233,60 @@ No new decision needed for the authorized implementation. Prior source-acquisiti
 and migration questions remain scoped separately as noted above.
 
 ## Log
+2026-12-06 Claude — `claude/repo-hygiene` (PR 9) brought up to date with `main` at the owner's request ("bring them up to date"); only this log conflicted. Tests rerun after the merge. Not merged, not deployed: the owner names both.
+2026-11-12 Claude (fork f01dd4a3) — Added direct record-request links
+beside the agency front doors, and county directories and county-first notes
+for courts, at the owner's direction. Decisions: keep the front door as the
+stable fallback and add `direct_url` rather than replace `url`; take only
+pages that were opened in a browser, never an unopened PDF; say where the
+county is the place to start. Verified flags untouched.
+2026-11-12 Claude (fork f01dd4a3) — Replaced ten dead `statewide_portal`
+addresses in the court recognition aid with direct working ones and added a
+county-first note for Illinois. Decision: fix the corpus as well as the
+published PDF, because the corpus is the source both the Worker and any
+future companion are built from. Verified flags untouched.
+2026-11-12 Claude (fork f01dd4a3) — The owner said to push the readiness work
+live. Pushed the branch, merged PR 11, deployed the Worker from `main` as
+version 985c6565 and returned the checkout to `main`. Decisions: merge before
+deploying so the live `REPO_COMMIT` is a commit on `main` and the daily
+release sync, which had deferred three days on this checkout's branch, can
+run again; the saved guide and companion were also produced as Word
+documents, kept outside the repo like the PDFs.
 2026-11-09 Claude — Repo hygiene on branch `claude/repo-hygiene` (not pushed, not deployed). Added a CI workflow (Ubuntu and Windows, Python 3.12, Node 24) and Dependabot for npm and actions; the suite needs no library, credentials or network because it builds the synthetic fixture release. Decision: a batch may carry at most 4 `tools/call` messages, since the limiter charges per POST and 20 tool calls per POST made the real ceiling 1,200 a minute; live only after the owner redeploys. Decision: unexpected errors already return a fixed "Internal error." and stay unlogged, because design §4 and a suite check forbid `console.*` in the Worker; whether to log error class names is the owner's call. `check_corpus.py` now warns when a reporting table cannot be parsed instead of counting it silently as unverified.
+2026-11-09 Claude (fork f01dd4a3) — Saved the DCSA readiness guide as a PDF
+whose content text hashes identically to the live page (dcsa.mil refuses
+automated browsers, so the content came through the app's browser pane and
+was transcribed, then proved by hash), built an annotated companion PDF with
+per-guideline "where to obtain" boxes and a 51-state custodian table, and
+authored `corpus/courts/state-records-sources.yaml` to back it. Decisions:
+both PDFs stay outside the repo (Government text) with hashes recorded in the
+readiness file; the companion's 312 links are unchecked because the link
+probe was refused and the repo makes no network calls, so the PDF says so;
+the Worker serves the three new files through the existing `get_corpus_file`
+enum rather than a new tool, keeping the tool count and the design intact.
+Coordinated by message with the parallel session, which owned the agents,
+validator and tests while this fork owned the Worker, builder and design doc.
+2026-11-09 Claude — Added the document retrieval directory and
+`document_lookup.py` after the owner asked whether the tool can actually help
+someone obtain, or replace, the records the readiness guide calls for.
+Decisions: directory information under the court aid's contract (offered,
+never asserted, unverified until a human opens each source page, never
+fetched); `obtainable_by` so a security-office record is never a user task
+and another person's document is asked for, never replaced; lead times and
+fees kept approximate so nothing stale is stated as fact; every readiness
+document must resolve to a retrieval entry or the build fails. 512 checks
+pass; nothing committed.
+2026-11-09 Claude — Folded DCSA's Adjudicatively Ready Product Reference Guide
+into the tool as a maintainer-authored restatement (`_ADJUDICATIVE_READINESS.yaml`),
+with validator cross-checks, two universal participation elements, coverage and
+privacy-floor refinements, agent updates and a pending-documents declaration in
+the assembler. Decisions: restate rather than copy (Government text never enters
+`corpus/`, and the page has no stable hash, so retrieval date is the version);
+translate the FSO-facing guide for the subject via `obtain_by`, so no
+security-office record ever becomes a user task and no system the user cannot
+access is presented as theirs; "applicable" factors become neutral gap questions,
+never sentences the writer composes; the Worker is left unchanged for now. 499
+checks pass; nothing committed.
 2026-11-03 Claude — Read-only annotations on every tool (PR 6, server 0.1.1); redeployed as version 8f9a759b with the owner's approval and checked live.
 2026-11-03 Claude — Deployed the hosted MCP Worker (version 3aebd4cf) from merged main with the owner's approval and checked it live; noted the missing tool annotations.
 2026-11-02 Claude — Deployed the Worker after the owner merged PR #3 and said
