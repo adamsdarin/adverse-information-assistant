@@ -233,6 +233,7 @@ No new decision needed for the authorized implementation. Prior source-acquisiti
 and migration questions remain scoped separately as noted above.
 
 ## Log
+2026-12-06 Claude — At the owner's word ("Yes, do Adverse", then "Yes, push without it"): deployed from `928e007` with `hosted_release.py --deploy` as Worker version `41bc17fb-178c-4f90-8060-4c59f968398f` (before: `f9debedb`; an interim deploy the same day, `362127c1`, came from a commit that was never pushed and is replaced). Library voi-20261130-v1, the same DOHA shards. AD-1 and AD-2 are live: the limit counts each JSON-RPC message, and `MCP_LIMIT` uses its own namespace. Live checks: `get_release` reports commit `928e007` and the new `counts` line, 17 tools, a two-message batch answered, `constructor` refused as a tool. 519 checks and 38 MCP tests pass. The full review covers every public fsotools.ai Worker, so it stays out of this public repository; the Question Bot's private repository holds it. Merge this branch before the release sync next redeploys from `main`, or that deploy would drop the fixes.
 2026-11-12 Claude (fork f01dd4a3) — Added direct record-request links
 beside the agency front doors, and county directories and county-first notes
 for courts, at the owner's direction. Decisions: keep the front door as the
