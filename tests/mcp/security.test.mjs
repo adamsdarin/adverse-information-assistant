@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { chargeLimit, messageCount } from '../../mcp/http.js';
-import { MAX_BATCH, RATE_LIMIT } from '../../mcp/server.js';
+import { MAX_BATCH, MAX_TOOL_CALLS_PER_BATCH, RATE_LIMIT } from '../../mcp/server.js';
 import worker, { resetWorkerCache } from '../../mcp/worker.js';
 import { fixtureReleaseDir, makeShardEnv, ROOT } from './helpers.mjs';
 
@@ -70,14 +70,20 @@ function env({ limiter, counter = { n: 0 } }) {
   };
 }
 
-test('AD-1: a batch of 20 decision searches costs 20 units of the rate limit', async () => {
+test('AD-1: a full batch of 20 messages costs 20 units of the rate limit', async () => {
   resetWorkerCache();
   const limiter = countingLimiter();
-  const res = await worker.fetch(post(Array.from({ length: MAX_BATCH }, (_, i) => findCall(i))), env({ limiter }));
+  // A batch may carry at most MAX_TOOL_CALLS_PER_BATCH tools/call messages, so the rest are pings.
+  const batch = Array.from({ length: MAX_BATCH }, (_, i) =>
+    i < MAX_TOOL_CALLS_PER_BATCH ? findCall(i) : { jsonrpc: '2.0', id: i, method: 'ping' });
+  const res = await worker.fetch(post(batch), env({ limiter }));
   assert.equal(res.status, 200);
   const out = await res.json();
   assert.equal(out.length, MAX_BATCH);
-  assert.ok(out.every((r) => r.result && r.result.isError === false));
+  assert.ok(out.every((r) => r.result && !r.error));
+  const searches = out.filter((r) => r.id < MAX_TOOL_CALLS_PER_BATCH);
+  assert.equal(searches.length, MAX_TOOL_CALLS_PER_BATCH);
+  assert.ok(searches.every((r) => r.result.isError === false));
   assert.equal(limiter.calls.get('198.51.100.7'), MAX_BATCH);
   resetWorkerCache();
 });

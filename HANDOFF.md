@@ -233,7 +233,9 @@ No new decision needed for the authorized implementation. Prior source-acquisiti
 and migration questions remain scoped separately as noted above.
 
 ## Log
+2026-12-06 Claude — Brought up to date with `main` again after PR 15 merged (owner: "Yes, merge #15"). `RATE_LIMIT` in `mcp/server.js` keeps both new lines: this branch's `batch` cap and PR 15's per-message `counts`. PR 15's first AD-1 test sent 20 searches in one batch, which this branch's cap of 4 tool calls refuses, so it now sends 4 searches and 16 pings: it still checks that a full batch costs 20 units, and still fails on the Worker before the fix. 519 checks and 40 MCP tests pass. Not merged, not deployed: the owner names both.
 2026-12-06 Claude — At the owner's word ("Yes, do Adverse", then "Yes, push without it"): deployed from `928e007` with `hosted_release.py --deploy` as Worker version `41bc17fb-178c-4f90-8060-4c59f968398f` (before: `f9debedb`; an interim deploy the same day, `362127c1`, came from a commit that was never pushed and is replaced). Library voi-20261130-v1, the same DOHA shards. AD-1 and AD-2 are live: the limit counts each JSON-RPC message, and `MCP_LIMIT` uses its own namespace. Live checks: `get_release` reports commit `928e007` and the new `counts` line, 17 tools, a two-message batch answered, `constructor` refused as a tool. 519 checks and 38 MCP tests pass. The full review covers every public fsotools.ai Worker, so it stays out of this public repository; the Question Bot's private repository holds it. Merge this branch before the release sync next redeploys from `main`, or that deploy would drop the fixes.
+2026-12-06 Claude — `claude/repo-hygiene` (PR 9) brought up to date with `main` at the owner's request ("bring them up to date"); only this log conflicted. Tests rerun after the merge. Not merged, not deployed: the owner names both.
 2026-11-12 Claude (fork f01dd4a3) — Added direct record-request links
 beside the agency front doors, and county directories and county-first notes
 for courts, at the owner's direction. Decisions: keep the front door as the
@@ -253,6 +255,7 @@ deploying so the live `REPO_COMMIT` is a commit on `main` and the daily
 release sync, which had deferred three days on this checkout's branch, can
 run again; the saved guide and companion were also produced as Word
 documents, kept outside the repo like the PDFs.
+2026-11-09 Claude — Repo hygiene on branch `claude/repo-hygiene` (not pushed, not deployed). Added a CI workflow (Ubuntu and Windows, Python 3.12, Node 24) and Dependabot for npm and actions; the suite needs no library, credentials or network because it builds the synthetic fixture release. Decision: a batch may carry at most 4 `tools/call` messages, since the limiter charges per POST and 20 tool calls per POST made the real ceiling 1,200 a minute; live only after the owner redeploys. Decision: unexpected errors already return a fixed "Internal error." and stay unlogged, because design §4 and a suite check forbid `console.*` in the Worker; whether to log error class names is the owner's call. `check_corpus.py` now warns when a reporting table cannot be parsed instead of counting it silently as unverified.
 2026-11-09 Claude (fork f01dd4a3) — Saved the DCSA readiness guide as a PDF
 whose content text hashes identically to the live page (dcsa.mil refuses
 automated browsers, so the content came through the app's browser pane and
