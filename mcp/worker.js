@@ -12,8 +12,8 @@
 //   wrangler.jsonc. The Worker makes no outbound request except env.ASSETS.
 
 import { assetsFetcher, loadRelease } from './release.js';
-import { handleMcpHttpRequest } from './http.js';
-import { createAdverseMcpServer } from './server.js';
+import { chargeLimit, handleMcpHttpRequest, messageCount } from './http.js';
+import { createAdverseMcpServer, MAX_BATCH } from './server.js';
 import { renderGuide } from './guide.js';
 
 let cachedPromise = null;
@@ -46,26 +46,25 @@ export function resetWorkerCache() {
 const RATE_LIMITED = JSON.stringify({
   jsonrpc: '2.0',
   id: null,
-  error: { code: -32000, message: 'Rate limit exceeded (60 requests/minute). Please wait and retry.' },
+  error: { code: -32000, message: 'Rate limit exceeded (60 messages/minute; each message of a batch counts). Please wait and retry.' },
 });
+
+const limited = () =>
+  new Response(RATE_LIMITED, {
+    status: 429,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'retry-after': '60',
+      'cache-control': 'no-store',
+      'access-control-allow-origin': '*',
+    },
+  });
 
 export default {
   async fetch(request, env) {
-    if (request.method === 'POST' && env.MCP_LIMIT) {
-      const who = request.headers.get('cf-connecting-ip') ?? 'unknown';
-      const { success } = await env.MCP_LIMIT.limit({ key: who });
-      if (!success) {
-        return new Response(RATE_LIMITED, {
-          status: 429,
-          headers: {
-            'content-type': 'application/json; charset=utf-8',
-            'retry-after': '60',
-            'cache-control': 'no-store',
-            'access-control-allow-origin': '*',
-          },
-        });
-      }
-    }
+    const who = request.headers.get('cf-connecting-ip') ?? 'unknown';
+    // One unit before the body is read, so a flood is refused without buffering anything.
+    if (request.method === 'POST' && !(await chargeLimit(env.MCP_LIMIT, who, 1))) return limited();
 
     let worker;
     try {
@@ -92,6 +91,11 @@ export default {
       }
     }
 
-    return handleMcpHttpRequest(request, worker.server);
+    return handleMcpHttpRequest(request, worker.server, {
+      // After parsing, before anything runs: every further message of a batch costs one more
+      // unit, so a batch of 20 find_decisions calls costs what 20 POSTs would
+      // (November 2026 security review, AD-1).
+      admit: async (payload) => ((await chargeLimit(env.MCP_LIMIT, who, messageCount(payload, MAX_BATCH) - 1)) ? null : limited()),
+    });
   },
 };
