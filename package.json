@@ -13,6 +13,6 @@
     "mcp:test": "node --test \"tests/mcp/*.test.mjs\""
   },
   "devDependencies": {
-    "wrangler": "^4.156.0"
+    "wrangler": "^4.170.0"
   }
 }
