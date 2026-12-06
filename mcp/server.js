@@ -21,8 +21,8 @@ export const SERVER_INFO = { name: 'adverse-information-assistant', version: '0.
 // without asking the user to confirm each one as a possible write.
 export const READ_ONLY = Object.freeze({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 export const MCP_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-// One rate-limited POST may carry a JSON-RPC batch; cap it so a batch cannot
-// stand in for thousands of requests.
+// One POST may carry a JSON-RPC batch; cap it so a batch cannot stand in for
+// thousands of requests. The Worker charges its rate limit per message of a batch.
 export const MAX_BATCH = 20;
 // The limiter charges one unit per POST, not per message, and a tools/call can
 // cost several D1 queries. Without this, 60 POSTs of 20 tool calls would be
@@ -34,6 +34,7 @@ export const RATE_LIMIT = {
   keyed_on: 'the connecting IP address',
   scope: 'one shared limit across every tool, resource and prompt call',
   batch: `one request may carry up to ${MAX_BATCH} JSON-RPC messages, of which at most ${MAX_TOOL_CALLS_PER_BATCH} may be tools/call`,
+  counts: 'each JSON-RPC message; a batch of n messages costs n',
 };
 export const ENDPOINT = 'https://fsotools.ai/adverse/mcp';
 

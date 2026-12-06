@@ -233,6 +233,8 @@ No new decision needed for the authorized implementation. Prior source-acquisiti
 and migration questions remain scoped separately as noted above.
 
 ## Log
+2026-12-06 Claude — Brought up to date with `main` again after PR 15 merged (owner: "Yes, merge #15"). `RATE_LIMIT` in `mcp/server.js` keeps both new lines: this branch's `batch` cap and PR 15's per-message `counts`. Tests rerun after the merge. Not merged, not deployed: the owner names both.
+2026-12-06 Claude — At the owner's word ("Yes, do Adverse", then "Yes, push without it"): deployed from `928e007` with `hosted_release.py --deploy` as Worker version `41bc17fb-178c-4f90-8060-4c59f968398f` (before: `f9debedb`; an interim deploy the same day, `362127c1`, came from a commit that was never pushed and is replaced). Library voi-20261130-v1, the same DOHA shards. AD-1 and AD-2 are live: the limit counts each JSON-RPC message, and `MCP_LIMIT` uses its own namespace. Live checks: `get_release` reports commit `928e007` and the new `counts` line, 17 tools, a two-message batch answered, `constructor` refused as a tool. 519 checks and 38 MCP tests pass. The full review covers every public fsotools.ai Worker, so it stays out of this public repository; the Question Bot's private repository holds it. Merge this branch before the release sync next redeploys from `main`, or that deploy would drop the fixes.
 2026-12-06 Claude — `claude/repo-hygiene` (PR 9) brought up to date with `main` at the owner's request ("bring them up to date"); only this log conflicted. Tests rerun after the merge. Not merged, not deployed: the owner names both.
 2026-11-12 Claude (fork f01dd4a3) — Added direct record-request links
 beside the agency front doors, and county directories and county-first notes
@@ -245,6 +247,7 @@ addresses in the court recognition aid with direct working ones and added a
 county-first note for Illinois. Decision: fix the corpus as well as the
 published PDF, because the corpus is the source both the Worker and any
 future companion are built from. Verified flags untouched.
+2026-11-12 Claude — Security review of the public fsotools.ai Workers (branch `claude/mcp-security-fixes`, not merged, not deployed). Fixed in `mcp/`: the rate limit now counts each message of a batch (AD-1); MCP_LIMIT moved from namespace 4203 (shared with the Question Bot Worker, so the two consumed each other's allowance) to 4206 (AD-2). 4 new tests; MCP suite 38 pass; run_tests.py 519/0 with PYTHONUTF8=1. Open for the owner: shard indexes for verify_case/find_decisions at the next shard rebuild (AD-3).
 2026-11-12 Claude (fork f01dd4a3) — The owner said to push the readiness work
 live. Pushed the branch, merged PR 11, deployed the Worker from `main` as
 version 985c6565 and returned the checkout to `main`. Decisions: merge before
