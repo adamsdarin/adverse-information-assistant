@@ -244,6 +244,7 @@ addresses in the court recognition aid with direct working ones and added a
 county-first note for Illinois. Decision: fix the corpus as well as the
 published PDF, because the corpus is the source both the Worker and any
 future companion are built from. Verified flags untouched.
+2026-11-12 Claude — Security review of the public fsotools.ai Workers (branch `claude/mcp-security-fixes`, not merged, not deployed). Fixed in `mcp/`: the rate limit now counts each message of a batch (AD-1); MCP_LIMIT moved from namespace 4203 (shared with the Question Bot Worker, so the two consumed each other's allowance) to 4206 (AD-2). 4 new tests; MCP suite 38 pass; run_tests.py 519/0 with PYTHONUTF8=1. Open for the owner: shard indexes for verify_case/find_decisions at the next shard rebuild (AD-3).
 2026-11-12 Claude (fork f01dd4a3) — The owner said to push the readiness work
 live. Pushed the branch, merged PR 11, deployed the Worker from `main` as
 version 985c6565 and returned the checkout to `main`. Decisions: merge before

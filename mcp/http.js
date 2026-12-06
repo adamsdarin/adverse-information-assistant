@@ -33,10 +33,28 @@ const rpcError = (code, message, status) => jsonResponse({ jsonrpc: '2.0', id: n
 export const MAX_BODY_BYTES = 1_000_000;
 
 /**
+ * How many rate-limit units a parsed body costs: one per JSON-RPC message, so a
+ * batch costs what its messages would cost sent one per POST. A batch the server
+ * refuses outright (empty, or over its cap) runs nothing and costs one.
+ */
+export function messageCount(payload, maxBatch) {
+  return Array.isArray(payload) && payload.length > 0 && payload.length <= maxBatch ? payload.length : 1;
+}
+
+/** Take `n` units from a per-address rate limit. True when every unit was granted, or when no limit is bound. */
+export async function chargeLimit(limiter, key, n) {
+  if (!limiter || n < 1) return true;
+  const results = await Promise.all(Array.from({ length: n }, () => limiter.limit({ key })));
+  return results.every((r) => r?.success === true);
+}
+
+/**
  * @param {Request} request
  * @param {ReturnType<typeof createAdverseMcpServer>} mcpServer
+ * @param {{ admit?: (payload: unknown) => Promise<Response|null> }} [options]
+ *   admit: called with the parsed body before anything runs; a Response it returns is sent instead (the Worker's rate limit).
  */
-export async function handleMcpHttpRequest(request, mcpServer) {
+export async function handleMcpHttpRequest(request, mcpServer, { admit = null } = {}) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS });
 
   if (request.method === 'GET') {
@@ -77,6 +95,11 @@ export async function handleMcpHttpRequest(request, mcpServer) {
     payload = JSON.parse(bodyText);
   } catch {
     return rpcError(-32700, 'Parse error: invalid JSON.', 400);
+  }
+
+  if (admit) {
+    const refused = await admit(payload);
+    if (refused) return refused;
   }
 
   const response = await mcpServer.handleMessage(payload);
