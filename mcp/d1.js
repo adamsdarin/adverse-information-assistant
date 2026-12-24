@@ -32,25 +32,36 @@ const scoreSql = (n) =>
   ` + (CASE WHEN era = '${POST_SEAD4}' THEN 5 ELSE 0 END)` +
   ` - abs((CASE WHEN guideline_codes IS NULL OR guideline_codes = '' THEN 0 ELSE (length(guideline_codes) + 1) / 2 END) - ${n})`;
 
+const ID_SPACE = 24; // characters allowed per decision id and its comma; the longest id has 14
+const MAX_BINDS = 90; // D1 allows 100 bound parameters a statement
+const marks = (n) => Array.from({ length: n }, (_, i) => `?${i + 1}`).join(', ');
+
 export const STATEMENTS = {
   meta: 'SELECT key, value FROM meta',
   counts: `SELECT count(*) AS total, sum(CASE WHEN outcome IN (${OUTCOME_LIST}) THEN 1 ELSE 0 END) AS parsed FROM decisions`,
   caseIds: 'SELECT DISTINCT case_id FROM decisions',
   /**
-   * The top rows for one outcome, ranked in SQL and capped (?n+1 = outcome,
-   * ?n+2 = limit), so a guideline with thousands of decisions never ships
-   * thousands of rows to the Worker. postOnly adds the era filter.
+   * One pass over a shard's decisions: for each outcome, how many decisions
+   * matched at all (before exclusions) and the ids of the top ones in rank
+   * order, cut to ?n+1 ids, so a guideline with thousands of decisions never
+   * ships thousands of rows to the Worker. Ties fall in primary-key order.
+   * postOnly adds the era filter. An aggregate, not window functions: D1 also
+   * meters every temporary row a window function reads.
    */
   topByGuidelines: (n, postOnly) =>
-    `SELECT ${DECISION_COLUMNS}, ${scoreSql(n)} AS score FROM decisions WHERE (${likeClauses(n).join(' OR ')})` +
-    ` AND outcome = ?${n + 1}${postOnly ? ` AND era = '${POST_SEAD4}'` : ''} ORDER BY score DESC, case_id ASC LIMIT ?${n + 2}`,
-  /** How many decisions matched at all, before exclusions. */
-  countByGuidelines: (n, postOnly) =>
-    `SELECT count(*) AS n FROM decisions WHERE (${likeClauses(n).join(' OR ')}) AND outcome IN (${OUTCOME_LIST})` +
-    `${postOnly ? ` AND era = '${POST_SEAD4}'` : ''}`,
+    `SELECT outcome, count(*) AS n, substr(group_concat(decision_id, ',' ORDER BY score DESC, case_id ASC, decision_id ASC), 1, ?${n + 1} * ${ID_SPACE}) AS ids` +
+    ` FROM (SELECT decision_id, case_id, outcome, ${scoreSql(n)} AS score FROM decisions WHERE (${likeClauses(n).join(' OR ')})` +
+    ` AND outcome IN (${OUTCOME_LIST})${postOnly ? ` AND era = '${POST_SEAD4}'` : ''}) GROUP BY outcome`,
+  byDecisions: (n) => `SELECT ${DECISION_COLUMNS} FROM decisions WHERE decision_id IN (${marks(n)})`,
   byCase: `SELECT ${DECISION_COLUMNS} FROM decisions WHERE case_id = ?1`,
   byDecision: `SELECT ${DECISION_COLUMNS}, first_rowid FROM decisions WHERE decision_id = ?1`,
-  passages: 'SELECT rowid AS rid, part, first_page, last_page, body FROM passages WHERE rowid BETWEEN ?1 AND ?2 ORDER BY rowid',
+  /**
+   * n passages by rowid. Listed, not a range: D1 binds a JavaScript number as a
+   * REAL, FTS5 ignores a REAL range bound, and `rowid BETWEEN` then reads the
+   * whole shard.
+   */
+  passages: (n) =>
+    `SELECT rowid AS rid, part, first_page, last_page, body FROM passages WHERE rowid IN (${marks(n)}) ORDER BY rowid`,
 };
 
 export function hasShards(env) {
@@ -109,22 +120,28 @@ export async function shardMeta(env) {
   });
 }
 
+/** How many different case numbers the shards hold. Reads every decision row. */
+export async function uniqueCaseCount(env) {
+  const perShard = await eachShard(env, (db) => all(db, STATEMENTS.caseIds));
+  const unique = new Set();
+  for (const rows of perShard) for (const r of rows) if (r.case_id) unique.add(r.case_id);
+  return unique.size;
+}
+
 /**
  * The three counts doha_retrieval.py documents: total >= parsed >= unique.
- * Computed from the shards, never hardcoded.
+ * Computed from the shards, never hardcoded. Reads every decision row, so only
+ * get_release, which reports them, asks for them.
  */
-export async function shardCounts(env) {
+export async function shardCounts(env, uniqueCases) {
   const perShard = await eachShard(env, async (db) => {
     const [c] = await all(db, STATEMENTS.counts);
-    const ids = await all(db, STATEMENTS.caseIds);
-    return { total: Number(c?.total ?? 0), parsed: Number(c?.parsed ?? 0), ids: ids.map((r) => r.case_id) };
+    return { total: Number(c?.total ?? 0), parsed: Number(c?.parsed ?? 0) };
   });
-  const unique = new Set();
-  for (const s of perShard) for (const id of s.ids) if (id) unique.add(id);
   return {
     total: perShard.reduce((n, s) => n + s.total, 0),
     parsed: perShard.reduce((n, s) => n + s.parsed, 0),
-    unique_cases: unique.size,
+    unique_cases: uniqueCases,
     invariant:
       'total >= parsed >= unique_cases; the three legitimately differ (unparseable stems are dropped, a case can carry several decisions)',
   };
@@ -140,18 +157,20 @@ export async function findDecisions(env, guidelines, { limit = 6, includePreSead
   const want = [...new Set(guidelines.map((g) => g.toUpperCase()))];
   const binds = want.map((g) => `%,${g},%`);
   const postOnly = !includePreSead4;
-  // Each shard returns at most `take` rows per outcome, ranked in SQL. The
+  // Each shard returns at most `take` rows per outcome, ranked in SQL in one pass. The
   // margin covers rows the exclusion list removes afterwards; a guideline
   // whose top rows are mostly ineligible can return fewer than `limit`.
   const take = Math.max(24, limit * 4);
   const topSql = STATEMENTS.topByGuidelines(want.length, postOnly);
-  const countSql = STATEMENTS.countByGuidelines(want.length, postOnly);
   const perShard = await eachShard(env, async (db) => {
-    const [count, ...byOutcome] = await Promise.all([
-      all(db, countSql, binds),
-      ...PARSED_OUTCOMES.map((outcome) => all(db, topSql, [...binds, outcome, take])),
-    ]);
-    return { matched: Number(count[0]?.n ?? 0), rows: byOutcome.flat() };
+    const groups = await all(db, topSql, [...binds, take]);
+    const ids = groups.flatMap((g) => String(g.ids ?? '').split(',').slice(0, take));
+    const byId = new Map();
+    for (let i = 0; i < ids.length; i += MAX_BINDS) {
+      const slice = ids.slice(i, i + MAX_BINDS);
+      for (const r of await all(db, STATEMENTS.byDecisions(slice.length), slice)) byId.set(r.decision_id, r);
+    }
+    return { matched: groups.reduce((n, g) => n + Number(g.n), 0), rows: ids.map((id) => byId.get(id)).filter(Boolean) };
   });
   const matched = perShard.reduce((n, s) => n + s.matched, 0);
   const rows = perShard.flatMap((s) => s.rows);
@@ -195,7 +214,7 @@ export async function verifyCase(env, caseNumber) {
 
 /**
  * Passages for one decision, by part range (1-based, inclusive), capped at
- * MAX_TEXT_PARTS. Looked up by rowid range, which FTS5 serves without a scan.
+ * MAX_TEXT_PARTS. Looked up by rowid, one lookup per part.
  */
 export async function decisionText(env, decisionId, partFrom, partTo) {
   const located = await eachShard(env, async (db, name) => {
@@ -210,8 +229,8 @@ export async function decisionText(env, decisionId, partFrom, partTo) {
   let passages = [];
   if (parts > 0 && from <= to) {
     const first = Number(hit.row.first_rowid) + from - 1;
-    const last = Number(hit.row.first_rowid) + to - 1;
-    passages = (await all(hit.db, STATEMENTS.passages, [first, last])).filter((p) => p.part >= from && p.part <= to);
+    const rowids = Array.from({ length: to - from + 1 }, (_, i) => first + i);
+    passages = (await all(hit.db, STATEMENTS.passages(rowids.length), rowids)).filter((p) => p.part >= from && p.part <= to);
   }
   return {
     decision: describeDecision(hit.row),
