@@ -25,9 +25,9 @@
   // statements exist in mcp/d1.js; the Worker owns no writable binding.
   // Rebound by hosted_release.py --doha-shards after a shard rebuild.
   "d1_databases": [
-    { "binding": "S1", "database_name": "doha-text-doha-new-20261103-s1", "database_id": "2ef4ec15-40a3-47af-8042-ec06c2bb47ff", "remote": true },
-    { "binding": "S2", "database_name": "doha-text-doha-new-20261103-s2", "database_id": "c5201500-026f-4cad-93f2-b24ea5dc466f", "remote": true },
-    { "binding": "S3", "database_name": "doha-text-doha-new-20261103-s3", "database_id": "84d82b58-0cc4-4378-8128-4593a9f52446", "remote": true }
+    { "binding": "S1", "database_name": "doha-text-doha-held11-20261207-s1", "database_id": "9eeb40f0-9bfe-4fc4-98a9-b8947ca4b7df", "remote": true },
+    { "binding": "S2", "database_name": "doha-text-doha-held11-20261207-s2", "database_id": "43e30a80-e606-4a03-8a97-b4ca0c5c8b7f", "remote": true },
+    { "binding": "S3", "database_name": "doha-text-doha-held11-20261207-s3", "database_id": "938125d8-31ee-4c44-8c99-46acc31f93be", "remote": true }
   ],
   // One shared limit across this server's tools, keyed on the connecting IP (owner decision D6).
   // Its own namespace: bindings that share a namespace_id share counters across Workers, and
