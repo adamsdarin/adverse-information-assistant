@@ -572,8 +572,9 @@ python scripts/hosted_release.py --library "<library root>" [--doha-shards s1,s2
   stay, and the script prints that decision text may be older than the
   reference text.
 - With `--deploy`, runs `npx wrangler deploy --config mcp/wrangler.jsonc`
-  and then checks the live `get_release` reports the new ids (exit 3 if it
-  does not). Without `--deploy` it stops after the build and prints the
+  and then checks the live `get_release` reports the new ids, looking
+  again for about two minutes because Cloudflare can briefly answer from the
+  previous version (exit 3 if it never does). Without `--deploy` it stops after the build and prints the
   diff of `vars`.
 - Exit 0 means deployed, or nothing changed (idempotent). It never fetches
   from the internet, never flips a verified flag, never commits.
