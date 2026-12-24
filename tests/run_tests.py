@@ -1957,6 +1957,35 @@ def main() -> int:
         )
         check("wrangler.jsonc keeps the design's privacy posture", posture)
 
+        # The live check after a deploy: a Worker still answering with the old
+        # version is looked at again; one that never changes stays a mismatch.
+        want = {"library_release": "new", "corpus_version": "1", "repo_commit": "abc"}
+        new, old = {"release": dict(want)}, {"release": {**want, "library_release": "old"}}
+
+        def confirm(answers):
+            """(problem, looks, waits) for a Worker giving these answers, the last one forever."""
+            looks, waits = [], []
+
+            def read(url):
+                answer = answers[min(len(looks), len(answers) - 1)]
+                looks.append(url)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+
+            return hr.confirm_live_release("https://example.test/mcp", want, read, waits.append), len(looks), len(waits)
+
+        check("live check: a matching first answer passes without waiting", confirm([new]) == (None, 1, 0))
+        check("live check: an old answer right after the deploy is looked at again", confirm([old, old, new]) == (None, 3, 2))
+        check("live check: a failed read is looked at again",
+              confirm([OSError("reset"), ValueError("not JSON"), {}, new]) == (None, 4, 3))
+        problem, looks, waits = confirm([old])
+        check("live check: a Worker that never changes stays a mismatch",
+              bool(problem) and "'old'" in problem and (looks, waits) == (hr.CONFIRM_TRIES, hr.CONFIRM_TRIES - 1), str(problem))
+        problem, looks, _ = confirm([OSError("down")])
+        check("live check: a Worker that never answers is a mismatch, not a refusal",
+              bool(problem) and "down" in problem and looks == hr.CONFIRM_TRIES, str(problem))
+
         # The release build: refuses an unapproved library, builds the fixture,
         # never flips a verified flag, fails closed on 32 CFR 117.
         tmpcfg = tmp / "wrangler.jsonc"

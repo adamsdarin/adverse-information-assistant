@@ -38,7 +38,7 @@ Usage:
   python scripts/hosted_release.py --library "<root>" --doha-shards s1,s2,s3 --deploy
 
 Exit codes: 0 built/deployed or nothing changed · 2 refused · 3 deployed but
-the live get_release does not report the new ids.
+the live get_release still does not report the new ids after about two minutes.
 """
 from __future__ import annotations
 
@@ -52,6 +52,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from http.client import HTTPException
 from pathlib import Path
 
 import yaml
@@ -73,6 +75,9 @@ DEFAULT_CONFIG = ROOT / "mcp" / "wrangler.jsonc"
 WORKER_NAME = "adverse-information-assistant"
 
 EXIT_OK, EXIT_REFUSED, EXIT_LIVE_MISMATCH = 0, 2, 3
+# Cloudflare can keep answering from the previous version for a short while
+# after a deploy, so the live check looks more than once: about two minutes.
+CONFIRM_TRIES, CONFIRM_WAIT_SECONDS = 9, 15
 
 # Government text: directive key -> (library folder, release folder)
 DIRECTIVES = {
@@ -594,6 +599,27 @@ def rpc_live_get_release(url: str) -> dict:
     return {}
 
 
+def confirm_live_release(url: str, want: dict, read=rpc_live_get_release, sleep=time.sleep) -> str | None:
+    """None once the live get_release reports exactly the ids in `want`, or what
+    the last look saw if it never does. A failed read counts as a look: the
+    Worker is already deployed, so an unreachable answer is "not confirmed"
+    (exit 3), never a refusal."""
+    seen = ""
+    for attempt in range(1, CONFIRM_TRIES + 1):
+        try:
+            release = read(url).get("release") or {}
+            got = {k: release.get(k) for k in want}
+            if got == want:
+                return None
+            seen = f"live reports {got}"
+        except (OSError, HTTPException, ValueError) as exc:
+            seen = f"the live read failed ({type(exc).__name__}: {exc})"
+        if attempt < CONFIRM_TRIES:
+            print(f"  look {attempt} of {CONFIRM_TRIES}: {seen}; looking again in {CONFIRM_WAIT_SECONDS}s", flush=True)
+            sleep(CONFIRM_WAIT_SECONDS)
+    return seen
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--library", help="DCSA Library root (default: the remembered location)")
@@ -695,12 +721,11 @@ def main() -> int:
         route = (config.get("routes") or [{}])[0].get("pattern", "")
         url = "https://" + route.rstrip("*")
         print(f"confirming the live release at {url} …")
-        live = rpc_live_get_release(url)
         want = {"library_release": manifest["library_release"], "corpus_version": manifest["corpus_version"],
                 "repo_commit": manifest["repo_commit"]}
-        got = {k: (live.get("release") or {}).get(k) for k in want}
-        if got != want:
-            print(f"LIVE MISMATCH: deployed {want}, live reports {got}")
+        problem = confirm_live_release(url, want)
+        if problem:
+            print(f"LIVE MISMATCH after {CONFIRM_TRIES} looks: deployed {want}, {problem}")
             return EXIT_LIVE_MISMATCH
         print("live get_release reports the new ids. Done.")
         return EXIT_OK
