@@ -13,7 +13,7 @@
 // that error names the parameter, never what was sent.
 
 import { ReleaseIntegrityError } from './release.js';
-import { MAX_TEXT_PARTS, decisionText, findDecisions, hasShards, shardCounts, shardMeta, verifyCase } from './d1.js';
+import { MAX_TEXT_PARTS, decisionText, findDecisions, hasShards, shardCounts, shardMeta, uniqueCaseCount, verifyCase } from './d1.js';
 
 export const SERVER_INFO = { name: 'adverse-information-assistant', version: '0.1.1' };
 // Every tool reads published reference material and changes nothing (design §2.1), and
@@ -293,20 +293,29 @@ export function createAdverseMcpServer(release, options = {}) {
   // ---- shard metadata, resolved lazily by the tools that need it ----
   // Only get_release and the decision tools touch the shards. Reference tools
   // never wait on D1. A failure is cached for SHARD_RETRY_MS so a D1 outage does
-  // not turn every call into a retry.
+  // not turn every call into a retry. The counts read every decision row, so
+  // they are resolved apart from the metadata, only for the tools that report
+  // them: both for get_release, the unique-case count alone for verify_case.
   const SHARD_RETRY_MS = 60_000;
   const NO_SHARDS = { available: false, note: 'decision text shards are not bound in this deployment', meta: [], counts: null };
   let shardInfo = shards ? null : NO_SHARDS;
   let shardFailedAt = 0;
-  async function ensureShardInfo() {
-    if (shardInfo) return shardInfo;
+  let uniqueCases = null;
+  let shardCountsInfo = null;
+  async function ensureShardInfo({ counts = false, unique = counts } = {}) {
+    const ready = () => shardInfo && (!shards || ((!unique || uniqueCases !== null) && (!counts || shardCountsInfo)));
+    const info = () => ({ ...shardInfo, counts: shardCountsInfo, unique_cases: uniqueCases });
+    if (ready()) return info();
     if (shardFailedAt && Date.now() - shardFailedAt < SHARD_RETRY_MS) {
       return { available: false, note: 'decision text shards did not answer recently; retry later', meta: [], counts: null };
     }
     try {
-      const [meta, counts] = await Promise.all([shardMeta(env), shardCounts(env)]);
-      shardInfo = { available: true, meta, counts };
-      return shardInfo;
+      await Promise.all([
+        shardInfo ?? shardMeta(env).then((meta) => { shardInfo = { available: true, meta }; }),
+        unique && uniqueCases === null ? uniqueCaseCount(env).then((n) => { uniqueCases = n; }) : null,
+      ]);
+      if (counts && !shardCountsInfo) shardCountsInfo = await shardCounts(env, uniqueCases);
+      return info();
     } catch {
       shardFailedAt = Date.now();
       return { available: false, note: 'decision text shards did not answer', meta: [], counts: null };
@@ -403,7 +412,7 @@ export function createAdverseMcpServer(release, options = {}) {
       schema: {},
       spec: {},
       run: async () => {
-        const info = await ensureShardInfo();
+        const info = await ensureShardInfo({ counts: true });
         const varsCheck = {
           RELEASE_ID: vars.RELEASE_ID ?? null,
           CORPUS_VERSION: vars.CORPUS_VERSION ?? null,
@@ -895,12 +904,12 @@ export function createAdverseMcpServer(release, options = {}) {
       run: async ({ case_number }) => {
         requireShards();
         const decisions = await verifyCase(env, case_number);
-        const info = await ensureShardInfo();
+        const info = await ensureShardInfo({ unique: true });
         return {
           case_number,
           in_library: decisions.length > 0,
           decisions,
-          unique_case_count: info.counts?.unique_cases ?? null,
+          unique_case_count: info.unique_cases ?? null,
           release: await releaseBlock([]),
         };
       },
